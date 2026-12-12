@@ -1,10 +1,16 @@
 package com.eyzflow.push
 
+import kotlinx.coroutines.CancellationException
 import java.util.Locale
 
 /** Gives this device's FCM registration token. */
 internal fun interface FcmTokenSource {
     suspend fun token(): String
+}
+
+/** Deletes this device's FCM registration token, so nothing sent to it arrives any more. */
+internal fun interface FcmTokenRemover {
+    suspend fun delete()
 }
 
 /**
@@ -18,6 +24,7 @@ internal class PushRegistrar(
     private val accessTokens: AccessTokenProvider,
     private val deviceId: () -> String,
     private val fcmTokens: FcmTokenSource,
+    private val fcmTokenRemover: FcmTokenRemover?,
     private val store: KeyValueStore,
     private val locale: () -> String? = { Locale.getDefault().language.takeIf { it.isNotEmpty() } },
 ) {
@@ -27,8 +34,19 @@ internal class PushRegistrar(
     /** A token rotation arrived when no viewer was signed in or before init; register at the next chance. */
     val needsRegistration: Boolean get() = store.getBoolean(KEY_PENDING)
 
+    /** The app's access token. An error thrown by the app's provider comes back as [EYZFlowPushException.Unexpected]. */
+    private suspend fun accessToken(): String? = try {
+        accessTokens.accessToken()?.takeIf { it.isNotBlank() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: EYZFlowPushException) {
+        throw e
+    } catch (e: Exception) {
+        throw EYZFlowPushException.Unexpected(e)
+    }
+
     private suspend fun auth(): ViewerAuth {
-        val token = accessTokens.accessToken()?.takeIf { it.isNotBlank() } ?: throw EYZFlowPushException.NotSignedIn()
+        val token = accessToken() ?: throw EYZFlowPushException.NotSignedIn()
         return ViewerAuth(token, deviceId())
     }
 
@@ -50,9 +68,11 @@ internal class PushRegistrar(
         if (!isEnabled) return null
         val auth = try {
             auth()
-        } catch (_: EYZFlowPushException.NotSignedIn) {
+        } catch (e: EYZFlowPushException) {
+            // No viewer, or the app's provider failed: send the new token at the next chance either way.
             store.putBoolean(KEY_PENDING, true)
-            return null
+            if (e is EYZFlowPushException.NotSignedIn) return null
+            throw e
         }
         return try {
             api.registerFcmToken(auth, token, locale()).also { store.remove(KEY_PENDING) }
@@ -65,7 +85,7 @@ internal class PushRegistrar(
     /** Registers again when a token rotation could not be sent before. Returns null when nothing was due. */
     suspend fun resumeIfNeeded(): ViewerPushState? {
         if (!isEnabled || !needsRegistration) return null
-        if (accessTokens.accessToken().isNullOrBlank()) return null
+        if (accessToken() == null) return null
         return enable(marketingOptIn = null)
     }
 
@@ -75,13 +95,36 @@ internal class PushRegistrar(
     suspend fun state(): ViewerPushState = api.state(auth())
 
     /**
-     * Removes this device's token from the API (sign-out, or notifications turned off). Push stays off on this
-     * device even when the request fails, so a later token rotation does not register it again.
+     * Removes this device's token from the API (sign-out, or notifications turned off) and deletes the FCM token on
+     * the device. Push stays off on this device even when the request fails, so a later token rotation does not
+     * register it again.
+     *
+     * The FCM token is deleted also when the request fails or no viewer is signed in any more: the API row may then
+     * still point at the old viewer, but the token it holds no longer reaches this device. The API error is thrown
+     * afterwards; a failed FCM delete is thrown only when the API request went through.
      */
     suspend fun disable() {
         store.putBoolean(KEY_ENABLED, false)
         store.remove(KEY_PENDING)
-        api.removeToken(auth())
+        val apiError = try {
+            api.removeToken(auth())
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: EYZFlowPushException) {
+            e
+        }
+        val deleteError = try {
+            fcmTokenRemover?.delete()
+            null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: EYZFlowPushException) {
+            e
+        } catch (e: Exception) {
+            EYZFlowPushException.Firebase(e)
+        }
+        (apiError ?: deleteError)?.let { throw it }
     }
 
     companion object {

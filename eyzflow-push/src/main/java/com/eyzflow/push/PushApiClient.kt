@@ -86,15 +86,22 @@ internal class PushApiClient(
     )
 
     private suspend fun call(request: Request, auth: ViewerAuth?): JSONObject = withContext(io) {
-        val builder = request.newBuilder()
-            .header("Accept", "application/json")
-            .header("User-Agent", USER_AGENT)
-        if (auth != null) {
-            builder.header("Authorization", "Bearer ${auth.accessToken}")
-            builder.header("x-device-id", auth.deviceId)
+        val withHeaders = try {
+            val builder = request.newBuilder()
+                .header("Accept", "application/json")
+                .header("User-Agent", USER_AGENT)
+            if (auth != null) {
+                builder.header("Authorization", "Bearer ${auth.accessToken}")
+                builder.header("x-device-id", auth.deviceId)
+            }
+            builder.build()
+        } catch (_: IllegalArgumentException) {
+            // OkHttp refuses line breaks and non-ASCII characters in header values. Its message quotes the value,
+            // which may be the access token, so only the type is kept.
+            throw EYZFlowPushException.Unexpected(IllegalArgumentException("Invalid header value"))
         }
         try {
-            http.newCall(builder.build()).execute().use { response ->
+            http.newCall(withHeaders).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throw errorOf(response.code, text)
                 if (response.code == 204 || text.isBlank()) JSONObject() else JSONObject(text)

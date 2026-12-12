@@ -26,4 +26,12 @@ public sealed class EYZFlowPushException(message: String, cause: Throwable? = nu
     /** Firebase could not give a registration token (no google-services.json, no Google Play services, offline). */
     public class Firebase(cause: Throwable) :
         EYZFlowPushException("Firebase gave no registration token: ${cause.javaClass.simpleName}", cause)
+
+    /**
+     * Something else failed: the app's access token provider threw, or a value could not be sent as a header (a line
+     * break or a non-ASCII character in the access token or device id). [cause] holds the original error. The message
+     * names only its type, so it never echoes a token.
+     */
+    public class Unexpected(cause: Throwable) :
+        EYZFlowPushException("Unexpected error: ${cause.javaClass.simpleName}", cause)
 }

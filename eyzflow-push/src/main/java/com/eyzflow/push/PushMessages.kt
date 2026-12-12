@@ -11,6 +11,9 @@ internal object PushMessages {
     const val EXTRA_FROM_EYZFLOW = "com.eyzflow.push.FROM_NOTIFICATION"
     const val EXTRA_HANDLED = "com.eyzflow.push.HANDLED"
 
+    /** `Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY`, kept here so this file stays free of Android. */
+    const val FLAG_LAUNCHED_FROM_HISTORY = 0x00100000
+
     private val FIREBASE_KEYS = setOf("from", "collapse_key", "message_type")
 
     /** The message's own data, without the keys Firebase adds to a tap intent. */
@@ -25,8 +28,12 @@ internal object PushMessages {
      * The tap an intent carries, or null when it is not from an EYZFlow notification. Works for intents the library
      * built (app in the foreground) and for the ones the system builds from a notification message (app in the
      * background), which carry the message data as plain extras.
+     *
+     * [intentFlags] are the intent's flags. An intent relaunched from Recents carries the original tap's extras again,
+     * without the handled mark (that lived on the activity's copy only), so it is not a tap.
      */
-    fun openOf(extras: Map<String, Any?>): EYZFlowPushOpen? {
+    fun openOf(extras: Map<String, Any?>, intentFlags: Int = 0): EYZFlowPushOpen? {
+        if ((intentFlags and FLAG_LAUNCHED_FROM_HISTORY) != 0) return null
         if (extras[EXTRA_HANDLED] == true) return null
         val data = dataOf(extras)
         val campaignId = data[KEY_CAMPAIGN_ID]?.takeIf { it.isNotBlank() }

@@ -31,6 +31,7 @@ internal data class NotificationStyle(
 internal object NotificationPresenter {
     private const val FIREBASE_ICON = "com.google.firebase.messaging.default_notification_icon"
     private const val FIREBASE_COLOR = "com.google.firebase.messaging.default_notification_color"
+    private const val FIREBASE_CHANNEL = "com.google.firebase.messaging.default_notification_channel_id"
 
     fun defaultStyle(context: Context) = NotificationStyle(
         channelId = context.getString(R.string.eyzflow_push_default_channel_id),
@@ -47,6 +48,10 @@ internal object NotificationPresenter {
         val name = style.channelName ?: context.getString(R.string.eyzflow_push_channel_name)
         manager.createNotificationChannel(NotificationChannel(style.channelId, name, NotificationManager.IMPORTANCE_DEFAULT))
     }
+
+    /** The channel the app's manifest names for notifications Firebase shows in the background, if any. */
+    fun manifestChannelId(context: Context): String? =
+        metaData(context)?.getString(FIREBASE_CHANNEL)?.takeIf { it.isNotBlank() }
 
     fun canNotify(context: Context): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&

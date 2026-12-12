@@ -11,13 +11,17 @@ import com.google.firebase.messaging.RemoteMessage
  * foreground, and data messages always.
  */
 public open class EYZFlowPushMessagingService : FirebaseMessagingService() {
-    /** Firebase Messaging before 26 reports a new token here. */
-    @Deprecated("Firebase Messaging 26 reports tokens through onRegistered; both are handled.")
+    /**
+     * A new token from getToken-style registration, which the library uses. Firebase Messaging 25.1.3 deprecates it
+     * along with getToken. Firebase delivers it and [onRegistered] as separate events; should both report the same
+     * token, the second registration is a harmless repeat of the same PUT.
+     */
+    @Deprecated("Firebase Messaging 25.1.3 deprecates onNewToken in favour of onRegistered; both are handled.")
     override fun onNewToken(token: String) {
         EYZFlowPush.onNewToken(applicationContext, token)
     }
 
-    /** Firebase Messaging 26 and later report a new token here. */
+    /** A new token from register()-style registration (Firebase Messaging 25.1.3). */
     override fun onRegistered(token: String) {
         EYZFlowPush.onNewToken(applicationContext, token)
     }

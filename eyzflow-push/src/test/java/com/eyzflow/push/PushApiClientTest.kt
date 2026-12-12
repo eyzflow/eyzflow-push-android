@@ -214,4 +214,18 @@ class PushApiClientTest {
         prefixed.pushConfig()
         assertEquals("/api/v1/content/storefront/sf%202%2Fx/push-config", taken().path)
     }
+
+    @Test
+    fun headerValueThatCannotBeSentFailsWithoutARequestOrTheValue() = runTest {
+        for (bad in listOf(ViewerAuth("access\nX-Injected: 1", "device-abc"), ViewerAuth("access-123", "dev\u00e9"))) {
+            try {
+                api.state(bad)
+                fail("expected Unexpected")
+            } catch (e: EYZFlowPushException.Unexpected) {
+                assertFalse("the message must not echo the token", e.message!!.contains("access"))
+                assertFalse(e.cause?.message.orEmpty().contains("access"))
+            }
+        }
+        assertEquals(0, server.requestCount)
+    }
 }

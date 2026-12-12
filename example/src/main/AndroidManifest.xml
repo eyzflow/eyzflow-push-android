@@ -13,6 +13,10 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
             android:resource="@drawable/ic_notification" />
+        <!-- The channel FCM shows notifications on while the app is in the background: the library's channel. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="@string/eyzflow_push_default_channel_id" />
 
         <activity
             android:name=".MainActivity"

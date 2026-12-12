@@ -44,6 +44,23 @@ class PushMessagesTest {
     }
 
     @Test
+    fun reopenFromRecentsDoesNotReplayTheTap() {
+        val extras = mapOf<String, Any?>("campaign_id" to "c-1", "link" to "https://www.example.com/")
+        assertNull(PushMessages.openOf(extras, PushMessages.FLAG_LAUNCHED_FROM_HISTORY))
+        assertNull(
+            "other flags alongside",
+            PushMessages.openOf(extras, PushMessages.FLAG_LAUNCHED_FROM_HISTORY or 0x10000000),
+        )
+        assertEquals("c-1", PushMessages.openOf(extras, 0x10000000)?.campaignId)
+    }
+
+    @Test
+    fun historyFlagMatchesAndroid() {
+        // A compile-time constant, so reading it needs no Android runtime.
+        assertEquals(android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY, PushMessages.FLAG_LAUNCHED_FROM_HISTORY)
+    }
+
+    @Test
     fun linkKinds() {
         assertEquals(LinkKind.WEB, PushMessages.linkKind("https://www.example.com"))
         assertEquals(LinkKind.WEB, PushMessages.linkKind(" HTTPS://example.com "))

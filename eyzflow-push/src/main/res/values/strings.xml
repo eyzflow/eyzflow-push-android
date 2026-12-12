@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- The default notification channel id. FCM shows background notifications on it (see the manifest). -->
+    <!-- The default notification channel id. Apps point FCM at it for notifications that arrive in the background:
+         meta-data com.google.firebase.messaging.default_notification_channel_id in the app's manifest (see README). -->
     <string name="eyzflow_push_default_channel_id" translatable="false">eyzflow_push</string>
     <!-- The channel name people see in the system notification settings. -->
     <string name="eyzflow_push_channel_name">News and offers</string>

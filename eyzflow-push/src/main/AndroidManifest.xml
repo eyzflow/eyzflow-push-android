@@ -16,10 +16,7 @@
             </intent-filter>
         </service>
 
-        <!-- The channel FCM uses for notifications that arrive while the app is in the background. An app that sets
-             another channelId in EYZFlowPushConfig overrides this value in its own manifest. -->
-        <meta-data
-            android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="@string/eyzflow_push_default_channel_id" />
+        <!-- No default_notification_channel_id here: an app that sets its own would fail the manifest merge. Apps
+             name the channel in their own manifest (see README); EYZFlowPush.init creates the channel it names. -->
     </application>
 </manifest>

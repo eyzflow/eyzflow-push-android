@@ -35,6 +35,9 @@ public fun interface ErrorHandler {
  * @property channelName the channel name people see in the system settings; by default "Notifications" (translated).
  * @property smallIcon a monochrome drawable for the status bar; by default the Firebase default icon, else the app icon.
  * @property color the accent colour of the notification.
+ * @property deleteFcmTokenOnDisable whether [EYZFlowPush.disable] also deletes this device's FCM token, so campaigns
+ *   for the signed-out viewer stop arriving even when the API could not be told. Turn it off only when the app uses
+ *   the same FCM token for other messages and deletes it itself on sign-out.
  */
 public class EYZFlowPushConfig @JvmOverloads constructor(
     public val storefrontId: String,
@@ -48,6 +51,7 @@ public class EYZFlowPushConfig @JvmOverloads constructor(
     public val channelName: String? = null,
     @param:DrawableRes public val smallIcon: Int = 0,
     @param:ColorInt public val color: Int? = null,
+    public val deleteFcmTokenOnDisable: Boolean = true,
 ) {
     init {
         require(storefrontId.isNotBlank()) { "storefrontId is required" }

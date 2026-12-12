@@ -20,12 +20,15 @@ class PushRegistrarTest {
     private var accessToken: String? = "access-1"
     private var fcmToken = "fcm-1"
     private var fcmCalls = 0
+    private var fcmDeletes = 0
+    private var fcmDeleteError: Exception? = null
 
     private fun registrar() = PushRegistrar(
         api = PushApiClient(server.url("/").toString(), "sf-1"),
         accessTokens = { accessToken },
         deviceId = { "device-1" },
         fcmTokens = { fcmCalls++; fcmToken },
+        fcmTokenRemover = { fcmDeletes++; fcmDeleteError?.let { throw it } },
         store = store,
         locale = { "de" },
     )
@@ -83,6 +86,99 @@ class PushRegistrarTest {
         }
         assertEquals(0, server.requestCount)
         assertEquals(0, fcmCalls)
+    }
+
+    @Test
+    fun disableWithNoAccessTokenStillDeletesTheFcmToken() = runTest {
+        accessToken = null
+        try {
+            registrar().disable()
+            fail("expected NotSignedIn")
+        } catch (_: EYZFlowPushException.NotSignedIn) {
+        }
+        assertEquals(0, server.requestCount)
+        assertEquals(1, fcmDeletes)
+    }
+
+    @Test
+    fun disableWithoutARemoverLeavesTheFcmTokenAlone() = runTest {
+        server.enqueue(MockResponse().setResponseCode(204))
+        PushRegistrar(
+            api = PushApiClient(server.url("/").toString(), "sf-1"),
+            accessTokens = { accessToken },
+            deviceId = { "device-1" },
+            fcmTokens = { fcmToken },
+            fcmTokenRemover = null,
+            store = store,
+        ).disable()
+        assertEquals("DELETE", server.takeRequest(1, TimeUnit.SECONDS)!!.method)
+    }
+
+    @Test
+    fun aFailedFcmDeleteIsThrownWhenTheApiCallWorked() = runTest {
+        server.enqueue(MockResponse().setResponseCode(204))
+        fcmDeleteError = java.io.IOException("offline")
+        try {
+            registrar().disable()
+            fail("expected Firebase")
+        } catch (_: EYZFlowPushException.Firebase) {
+        }
+        assertEquals(1, fcmDeletes)
+    }
+
+    @Test
+    fun aFailedFcmDeleteDoesNotHideTheApiError() = runTest {
+        server.enqueue(MockResponse().setResponseCode(401).setBody("{}"))
+        fcmDeleteError = java.io.IOException("offline")
+        try {
+            registrar().disable()
+            fail("expected Unauthorized")
+        } catch (_: EYZFlowPushException.Unauthorized) {
+        }
+        assertEquals(1, fcmDeletes)
+    }
+
+    @Test
+    fun tokenRotationWithAFailingProviderIsRetriedLater() = runTest {
+        server.enqueue(ok())
+        var providerFails = false
+        val registrar = PushRegistrar(
+            api = PushApiClient(server.url("/").toString(), "sf-1"),
+            accessTokens = { if (providerFails) throw IllegalStateException("session store broken") else accessToken },
+            deviceId = { "device-1" },
+            fcmTokens = { fcmToken },
+            fcmTokenRemover = null,
+            store = store,
+        )
+        registrar.enable(null)
+        server.takeRequest(1, TimeUnit.SECONDS)
+        providerFails = true
+        try {
+            registrar.onNewToken("fcm-2")
+            fail("expected Unexpected")
+        } catch (_: EYZFlowPushException.Unexpected) {
+        }
+        assertTrue(registrar.needsRegistration)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun anAccessTokenProviderThatThrowsIsALibraryError() = runTest {
+        val registrar = PushRegistrar(
+            api = PushApiClient(server.url("/").toString(), "sf-1"),
+            accessTokens = { throw IllegalStateException("session store broken") },
+            deviceId = { "device-1" },
+            fcmTokens = { fcmToken },
+            fcmTokenRemover = null,
+            store = store,
+        )
+        try {
+            registrar.enable(null)
+            fail("expected Unexpected")
+        } catch (e: EYZFlowPushException.Unexpected) {
+            assertTrue(e.cause is IllegalStateException)
+        }
+        assertEquals(0, server.requestCount)
     }
 
     @Test
@@ -161,6 +257,7 @@ class PushRegistrarTest {
         registrar.disable()
         assertEquals("DELETE", server.takeRequest(1, TimeUnit.SECONDS)!!.method)
         assertFalse(registrar.isEnabled)
+        assertEquals(1, fcmDeletes)
 
         assertNull(registrar.onNewToken("fcm-3"))
         assertEquals(2, server.requestCount)
@@ -178,6 +275,7 @@ class PushRegistrarTest {
         } catch (_: EYZFlowPushException.Unauthorized) {
         }
         assertFalse(registrar.isEnabled)
+        assertEquals("the FCM token goes even when the API refused", 1, fcmDeletes)
     }
 
     @Test

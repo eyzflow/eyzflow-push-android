@@ -11,8 +11,10 @@ import android.os.Bundle
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import com.google.android.gms.tasks.Task
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -46,7 +48,11 @@ public object EYZFlowPush {
 
     private const val FLUTTER_PREFERENCES = "FlutterSharedPreferences"
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Background work reports through runReporting; the handler is a backstop so nothing launched here can end the
+    // app's process.
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> },
+    )
 
     // Holds the application context only, which lives as long as the process.
     @SuppressLint("StaticFieldLeak")
@@ -85,12 +91,18 @@ public object EYZFlowPush {
             accessTokens = config.accessTokenProvider,
             deviceId = { ownDeviceId ?: deviceIds.get() },
             fcmTokens = FcmTokenSource { firebaseToken() },
+            fcmTokenRemover = if (config.deleteFcmTokenOnDisable) FcmTokenRemover { deleteFirebaseToken() } else null,
             store = store,
             locale = { config.locale ?: java.util.Locale.getDefault().language.takeIf { it.isNotEmpty() } },
         )
         val style = NotificationStyle(config.channelId, config.channelName, config.smallIcon, config.color)
         state = Initialized(app, config, registrar, api, deviceIds, style)
         NotificationPresenter.createChannel(app, style)
+        // Firebase shows notifications that arrive in the background on the channel the app's manifest names, and on
+        // a generic channel when that one does not exist. Make sure it exists.
+        NotificationPresenter.manifestChannelId(app)?.takeIf { it != style.channelId }?.let { channelId ->
+            NotificationPresenter.createChannel(app, style.copy(channelId = channelId))
+        }
         if (registrar.isEnabled && registrar.needsRegistration) {
             scope.launch { runReporting { registrar.resumeIfNeeded() } }
         }
@@ -117,8 +129,12 @@ public object EYZFlowPush {
     public suspend fun state(): ViewerPushState = requireState().registrar.state()
 
     /**
-     * Removes this device's token: call it on sign-out (before the access token goes) or when the viewer turns
-     * notifications off. Push stays off on this device until the next [enable].
+     * Turns push off on this device: removes the token from the API and deletes the FCM token (unless the config's
+     * `deleteFcmTokenOnDisable` is false). Call it on sign-out, while the access token still works, or when the viewer
+     * turns notifications off. Push stays off on this device until the next [enable].
+     *
+     * The FCM token is deleted even when the API request fails or no viewer is signed in any more, so campaigns for the
+     * old viewer stop arriving either way. The API error is thrown after that.
      */
     @JvmStatic
     public suspend fun disable() {
@@ -165,12 +181,13 @@ public object EYZFlowPush {
     /**
      * Handles a notification tap. Call it from the launcher activity's `onCreate` and `onNewIntent`. Calls the
      * config's `onOpen`, or opens the link. Returns true when the intent came from an EYZFlow notification.
-     * An intent is handled once, also across configuration changes.
+     * An intent is handled once, also across configuration changes, and an activity reopened from Recents does not
+     * replay the tap.
      */
     @JvmStatic
     public fun handleIntent(intent: Intent?): Boolean {
         val extras = intent?.extras ?: return false
-        val open = PushMessages.openOf(extras.toMap()) ?: return false
+        val open = PushMessages.openOf(extras.toMap(), intent.flags) ?: return false
         intent.putExtra(PushMessages.EXTRA_HANDLED, true)
         val s = state
         val handler = s?.config?.onOpen
@@ -184,7 +201,8 @@ public object EYZFlowPush {
 
     /** The tap an intent carries, without handling it. */
     @JvmStatic
-    public fun openOf(intent: Intent?): EYZFlowPushOpen? = intent?.extras?.let { PushMessages.openOf(it.toMap()) }
+    public fun openOf(intent: Intent?): EYZFlowPushOpen? =
+        intent?.extras?.let { PushMessages.openOf(it.toMap(), intent.flags) }
 
     /**
      * Opens a notification link: https in the browser (or the app that owns the domain), other schemes as the app's
@@ -247,15 +265,12 @@ public object EYZFlowPush {
     }
 
     private suspend fun runReporting(block: suspend () -> Unit) {
-        try {
-            block()
-        } catch (e: EYZFlowPushException) {
-            state?.config?.onError?.onError(e)
-        }
+        reportingErrors({ error -> state?.config?.onError?.onError(error) }, block)
     }
 
-    // getToken is deprecated in Firebase Messaging 26 in favour of register() + onRegistered, which give no answer to
-    // wait for. It still returns the current token, which is what enable() needs.
+    // Firebase Messaging 25.1.3 (the version the BOM pins) deprecates getToken in favour of register() +
+    // onRegistered, which give no answer to wait for. getToken still returns the current token, which is what enable() needs. An app that opts in to the new
+    // registration (meta-data firebase_messaging_installation_id_enabled) gets a failed task here: a Firebase error.
     @Suppress("DEPRECATION")
     private suspend fun firebaseToken(): String = suspendCancellableCoroutine { cont ->
         val task = try {
@@ -270,6 +285,33 @@ public object EYZFlowPush {
                 cont.resume(token)
             } else {
                 cont.resumeWithException(EYZFlowPushException.Firebase(done.exception ?: IllegalStateException("empty token")))
+            }
+        }
+    }
+
+    // deleteToken is deprecated in Firebase Messaging 25.1.3 like getToken. It fails for apps on the new registration,
+    // which unregister() serves instead.
+    @Suppress("DEPRECATION")
+    private suspend fun deleteFirebaseToken() {
+        val messaging = try {
+            FirebaseMessaging.getInstance()
+        } catch (e: IllegalStateException) {
+            throw EYZFlowPushException.Firebase(e)
+        }
+        try {
+            messaging.deleteToken().await()
+        } catch (_: IllegalStateException) {
+            messaging.unregister().await()
+        }
+    }
+
+    /** Waits for a Firebase task; a failed task throws its exception. */
+    private suspend fun <T> Task<T>.await(): T? = suspendCancellableCoroutine { cont ->
+        addOnCompleteListener { done ->
+            if (done.isSuccessful) {
+                cont.resume(done.result)
+            } else {
+                cont.resumeWithException(done.exception ?: IllegalStateException("Firebase task failed"))
             }
         }
     }
