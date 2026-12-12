@@ -1,0 +1,5 @@
+# JitPack builds a git tag on first request; only the library is published, not the example app.
+jdk:
+  - openjdk17
+install:
+  - ./gradlew --no-daemon :eyzflow-push:publishToMavenLocal

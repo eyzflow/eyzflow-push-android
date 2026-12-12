@@ -2,7 +2,13 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.library)
+    `maven-publish`
 }
+
+// JitPack builds a git tag and passes it in VERSION (for example v0.1.0), and serves the artifact under that tag;
+// local builds use VERSION_NAME.
+val publishVersion: String = providers.environmentVariable("VERSION").orNull
+    ?: property("VERSION_NAME") as String
 
 android {
     namespace = "com.eyzflow.push"
@@ -40,6 +46,12 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = false
     }
+
+    publishing {
+        singleVariant("release") {
+            withSourcesJar()
+        }
+    }
 }
 
 kotlin {
@@ -63,4 +75,28 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.json)
+}
+
+publishing {
+    publications {
+        register<MavenPublication>("release") {
+            groupId = "com.github.eyzflow"
+            artifactId = "eyzflow-push"
+            version = publishVersion
+            afterEvaluate {
+                from(components["release"])
+            }
+            pom {
+                name.set("EYZFlow Push")
+                description.set("EYZFlow push notifications for Android storefront apps")
+                url.set("https://github.com/eyzflow/eyzflow-push-android")
+                licenses {
+                    license {
+                        name.set("MIT")
+                        url.set("https://github.com/eyzflow/eyzflow-push-android/blob/main/LICENSE")
+                    }
+                }
+            }
+        }
+    }
 }
