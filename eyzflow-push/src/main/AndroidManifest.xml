@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application>
+        <!-- Shows foreground and data messages and re-registers rotated tokens. An app with its own
+             FirebaseMessagingService removes this one (tools:node="remove") and calls EYZFlowPush.handleMessage
+             and EYZFlowPush.onNewToken from its own service. -->
+        <service
+            android:name="com.eyzflow.push.EYZFlowPushMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <!-- The channel FCM uses for notifications that arrive while the app is in the background. An app that sets
+             another channelId in EYZFlowPushConfig overrides this value in its own manifest. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="@string/eyzflow_push_default_channel_id" />
+    </application>
+</manifest>

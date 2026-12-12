@@ -1,0 +1,77 @@
+package com.eyzflow.push
+
+import java.io.InputStream
+
+/** Reading EYZFlow messages and taps, free of Android so it can be tested. */
+internal object PushMessages {
+    const val KEY_CAMPAIGN_ID = "campaign_id"
+    const val KEY_LINK = "link"
+
+    /** Marks an intent the library built, and one it already handled. */
+    const val EXTRA_FROM_EYZFLOW = "com.eyzflow.push.FROM_NOTIFICATION"
+    const val EXTRA_HANDLED = "com.eyzflow.push.HANDLED"
+
+    private val FIREBASE_KEYS = setOf("from", "collapse_key", "message_type")
+
+    /** The message's own data, without the keys Firebase adds to a tap intent. */
+    fun dataOf(extras: Map<String, Any?>): Map<String, String> = extras
+        .filter { (key, value) ->
+            value is String && key !in FIREBASE_KEYS && !key.startsWith("google.") && !key.startsWith("gcm.") &&
+                !key.startsWith("com.eyzflow.push.")
+        }
+        .mapValues { it.value as String }
+
+    /**
+     * The tap an intent carries, or null when it is not from an EYZFlow notification. Works for intents the library
+     * built (app in the foreground) and for the ones the system builds from a notification message (app in the
+     * background), which carry the message data as plain extras.
+     */
+    fun openOf(extras: Map<String, Any?>): EYZFlowPushOpen? {
+        if (extras[EXTRA_HANDLED] == true) return null
+        val data = dataOf(extras)
+        val campaignId = data[KEY_CAMPAIGN_ID]?.takeIf { it.isNotBlank() }
+        if (campaignId == null && extras[EXTRA_FROM_EYZFLOW] != true) return null
+        return EYZFlowPushOpen(campaignId, data[KEY_LINK]?.trim()?.takeIf { it.isNotEmpty() }, data)
+    }
+
+    enum class LinkKind { NONE, WEB, APP }
+
+    /**
+     * What a link is: https (and http) open in the browser or the app that owns the domain; other schemes are the
+     * app's own links. Schemes that read local data or run code are refused.
+     */
+    fun linkKind(link: String?): LinkKind {
+        val value = link?.trim().orEmpty()
+        if (value.isEmpty()) return LinkKind.NONE
+        val colon = value.indexOf(':')
+        if (colon <= 0) return LinkKind.NONE
+        val scheme = value.substring(0, colon).lowercase()
+        if (!scheme.matches(Regex("[a-z][a-z0-9+.-]*"))) return LinkKind.NONE
+        return when (scheme) {
+            "https", "http" -> LinkKind.WEB
+            "javascript", "file", "content", "intent", "data", "android-app" -> LinkKind.NONE
+            else -> LinkKind.APP
+        }
+    }
+
+    /** Reads at most [maxBytes]; null when the stream holds more. Keeps a hostile image from filling memory. */
+    fun readCapped(input: InputStream, maxBytes: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            if (out.size() + n > maxBytes) return null
+            out.write(buffer, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    /** The largest power of two that keeps the image at least [maxSide] on its longer side. */
+    fun sampleSize(width: Int, height: Int, maxSide: Int): Int {
+        var sample = 1
+        val longer = maxOf(width, height)
+        while (longer / (sample * 2) >= maxSide) sample *= 2
+        return sample
+    }
+}
