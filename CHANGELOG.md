@@ -1,6 +1,7 @@
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-12)
 
-First version.
+First version, installable from JitPack as
+`com.github.eyzflow:eyzflow-push-android:v0.1.0`.
 
 - `EYZFlowPush.init`: one storefront, the viewer's access token through a
   suspending provider, optional API base URL, device id, locale, notification

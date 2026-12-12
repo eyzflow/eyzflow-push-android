@@ -25,30 +25,43 @@ no request.
 
 ## Install
 
-Once published:
+From [JitPack](https://jitpack.io/#eyzflow/eyzflow-push-android), which builds
+the library from a git tag. Add the repository in `settings.gradle.kts`:
 
 ```kotlin
-// app/build.gradle.kts
-dependencies {
-    implementation("com.eyzflow:eyzflow-push:0.1.0")
-}
-```
-
-From git, until then: add this repository as a git submodule (for example in
-`eyzflow-push-android/`) and include it as a composite build in
-`settings.gradle.kts`:
-
-```kotlin
-includeBuild("eyzflow-push-android") {
-    dependencySubstitution {
-        substitute(module("com.eyzflow:eyzflow-push")).using(project(":eyzflow-push"))
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+        maven("https://jitpack.io")
     }
 }
 ```
 
-Then depend on `com.eyzflow:eyzflow-push` as above. The included build uses
-its own Android Gradle plugin version (see `gradle/libs.versions.toml`); keep
-yours compatible.
+Then depend on the library:
+
+```kotlin
+// app/build.gradle.kts
+dependencies {
+    implementation("com.github.eyzflow:eyzflow-push-android:v0.1.0")
+}
+```
+
+To work on the library next to your app, add this repository as a git
+submodule (for example in `eyzflow-push-android/`) and include it as a
+composite build in `settings.gradle.kts`; the dependency above then resolves to
+the local copy:
+
+```kotlin
+includeBuild("eyzflow-push-android") {
+    dependencySubstitution {
+        substitute(module("com.github.eyzflow:eyzflow-push-android")).using(project(":eyzflow-push"))
+    }
+}
+```
+
+The included build uses its own Android Gradle plugin version (see
+`gradle/libs.versions.toml`); keep yours compatible.
 
 ## Storefront setup
 
