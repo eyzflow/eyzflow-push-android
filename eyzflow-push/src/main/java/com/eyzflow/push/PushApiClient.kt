@@ -80,6 +80,19 @@ internal class PushApiClient(
         call(Request.Builder().url(url("push-token")).delete().build(), auth)
     }
 
+    /**
+     * POST push-opens: 204. Credits a tap to its campaign or journey step. Repeats only move the last-opened time.
+     */
+    suspend fun reportOpen(auth: ViewerAuth, ref: PushOpenRef) {
+        val body = when (ref) {
+            is PushOpenRef.Campaign -> JSONObject().put("campaign_id", ref.campaignId)
+            is PushOpenRef.Journey -> JSONObject()
+                .put("journey_id", ref.journeyId)
+                .put("journey_step_id", ref.journeyStepId)
+        }
+        call(Request.Builder().url(url("push-opens")).post(body.toBody()).build(), auth)
+    }
+
     private fun state(json: JSONObject) = ViewerPushState(
         registered = json.optBoolean("registered", false),
         marketingOptIn = json.optBoolean("marketing_opt_in", false),

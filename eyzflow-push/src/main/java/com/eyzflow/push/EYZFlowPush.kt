@@ -45,6 +45,8 @@ public object EYZFlowPush {
     /** Data keys of EYZFlow messages. */
     public const val DATA_CAMPAIGN_ID: String = PushMessages.KEY_CAMPAIGN_ID
     public const val DATA_LINK: String = PushMessages.KEY_LINK
+    public const val DATA_JOURNEY_ID: String = PushMessages.KEY_JOURNEY_ID
+    public const val DATA_JOURNEY_STEP_ID: String = PushMessages.KEY_JOURNEY_STEP_ID
 
     private const val FLUTTER_PREFERENCES = "FlutterSharedPreferences"
 
@@ -63,6 +65,7 @@ public object EYZFlowPush {
         val context: Context,
         val config: EYZFlowPushConfig,
         val registrar: PushRegistrar,
+        val opens: OpenReporter,
         val api: PushApiClient,
         val deviceIds: DeviceIdStore,
         val style: NotificationStyle,
@@ -95,8 +98,14 @@ public object EYZFlowPush {
             store = store,
             locale = { config.locale ?: java.util.Locale.getDefault().language.takeIf { it.isNotEmpty() } },
         )
+        val opens = OpenReporter(
+            api = api,
+            accessTokens = config.accessTokenProvider,
+            deviceId = { ownDeviceId ?: deviceIds.get() },
+            store = store,
+        )
         val style = NotificationStyle(config.channelId, config.channelName, config.smallIcon, config.color)
-        state = Initialized(app, config, registrar, api, deviceIds, style)
+        state = Initialized(app, config, registrar, opens, api, deviceIds, style)
         NotificationPresenter.createChannel(app, style)
         // Firebase shows notifications that arrive in the background on the channel the app's manifest names, and on
         // a generic channel when that one does not exist. Make sure it exists.
@@ -106,6 +115,7 @@ public object EYZFlowPush {
         if (registrar.isEnabled && registrar.needsRegistration) {
             scope.launch { runReporting { registrar.resumeIfNeeded() } }
         }
+        if (opens.pending.isNotEmpty()) scope.launch { runReporting { opens.flush() } }
     }
 
     /**
@@ -116,8 +126,24 @@ public object EYZFlowPush {
      * @throws EYZFlowPushException.NotSignedIn when the access token provider gives no token (nothing is sent).
      */
     @JvmStatic
-    public suspend fun enable(marketingOptIn: Boolean? = null): ViewerPushState =
-        requireState().registrar.enable(marketingOptIn)
+    public suspend fun enable(marketingOptIn: Boolean? = null): ViewerPushState {
+        val s = requireState()
+        val result = s.registrar.enable(marketingOptIn)
+        // A viewer is signed in now: send the taps that waited for one, without holding up the answer.
+        scope.launch { runReporting { s.opens.flush() } }
+        return result
+    }
+
+    /**
+     * Sends notification taps that arrived while no viewer was signed in. The library does this itself at [init] and
+     * after [enable]; call it after sign-in when the app does not call [enable] then. Never throws for a failed send:
+     * a tap is tried once more later, then dropped, and taps older than 24 hours are dropped unsent.
+     */
+    @JvmStatic
+    public fun sendPendingOpens() {
+        val s = state ?: return
+        scope.launch { runReporting { s.opens.flush() } }
+    }
 
     /** Saves the viewer's marketing consent for this device. Register first: 404 `no_push_token` otherwise. */
     @JvmStatic
@@ -138,7 +164,10 @@ public object EYZFlowPush {
      */
     @JvmStatic
     public suspend fun disable() {
-        requireState().registrar.disable()
+        val s = requireState()
+        // Taps still waiting belong to the viewer who signs out; never credit them to the next one.
+        s.opens.clear()
+        s.registrar.disable()
     }
 
     /** Whether the app turned push on for this device ([enable]) and has not turned it off ([disable]). */
@@ -179,8 +208,9 @@ public object EYZFlowPush {
         state?.style ?: NotificationPresenter.defaultStyle(context.applicationContext)
 
     /**
-     * Handles a notification tap. Call it from the launcher activity's `onCreate` and `onNewIntent`. Calls the
-     * config's `onOpen`, or opens the link. Returns true when the intent came from an EYZFlow notification.
+     * Handles a notification tap. Call it from the launcher activity's `onCreate` and `onNewIntent`. Reports the open
+     * to EYZFlow in the background (campaigns and journeys get revenue credit for it), then calls the config's
+     * `onOpen`, or opens the link. Returns true when the intent came from an EYZFlow notification.
      * An intent is handled once, also across configuration changes, and an activity reopened from Recents does not
      * replay the tap.
      */
@@ -190,6 +220,11 @@ public object EYZFlowPush {
         val open = PushMessages.openOf(extras.toMap(), intent.flags) ?: return false
         intent.putExtra(PushMessages.EXTRA_HANDLED, true)
         val s = state
+        val ref = PushMessages.refOf(open)
+        if (s != null && ref != null) {
+            // Never awaited: the link opens at once, whatever the request does.
+            scope.launch { runReporting { s.opens.report(ref) } }
+        }
         val handler = s?.config?.onOpen
         if (handler != null) {
             handler.onOpen(open)
@@ -199,7 +234,7 @@ public object EYZFlowPush {
         return true
     }
 
-    /** The tap an intent carries, without handling it. */
+    /** The tap an intent carries, without handling or reporting it. */
     @JvmStatic
     public fun openOf(intent: Intent?): EYZFlowPushOpen? =
         intent?.extras?.let { PushMessages.openOf(it.toMap(), intent.flags) }
@@ -248,6 +283,10 @@ public object EYZFlowPush {
         )
         return NotificationPresenter.show(context.applicationContext, content, styleFor(context))
     }
+
+    /** Whether a message is from EYZFlow: a campaign push or a journey push. For apps with their own service. */
+    @JvmStatic
+    public fun isEYZFlowMessage(message: RemoteMessage): Boolean = PushMessages.isEYZFlowData(message.data)
 
     /** Re-registers a rotated token. Call it from your own `FirebaseMessagingService.onNewToken`. */
     @JvmStatic

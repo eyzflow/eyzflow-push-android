@@ -6,6 +6,8 @@ import java.io.InputStream
 internal object PushMessages {
     const val KEY_CAMPAIGN_ID = "campaign_id"
     const val KEY_LINK = "link"
+    const val KEY_JOURNEY_ID = "journey_id"
+    const val KEY_JOURNEY_STEP_ID = "journey_step_id"
 
     /** Marks an intent the library built, and one it already handled. */
     const val EXTRA_FROM_EYZFLOW = "com.eyzflow.push.FROM_NOTIFICATION"
@@ -36,10 +38,34 @@ internal object PushMessages {
         if ((intentFlags and FLAG_LAUNCHED_FROM_HISTORY) != 0) return null
         if (extras[EXTRA_HANDLED] == true) return null
         val data = dataOf(extras)
-        val campaignId = data[KEY_CAMPAIGN_ID]?.takeIf { it.isNotBlank() }
-        if (campaignId == null && extras[EXTRA_FROM_EYZFLOW] != true) return null
-        return EYZFlowPushOpen(campaignId, data[KEY_LINK]?.trim()?.takeIf { it.isNotEmpty() }, data)
+        val campaignId = data.idOf(KEY_CAMPAIGN_ID)
+        val journeyId = data.idOf(KEY_JOURNEY_ID)
+        if (campaignId == null && journeyId == null && extras[EXTRA_FROM_EYZFLOW] != true) return null
+        return EYZFlowPushOpen(
+            campaignId = campaignId,
+            link = data[KEY_LINK]?.trim()?.takeIf { it.isNotEmpty() },
+            data = data,
+            journeyId = journeyId,
+            journeyStepId = data.idOf(KEY_JOURNEY_STEP_ID),
+        )
     }
+
+    /** Whether a message's data is from EYZFlow: a campaign or a journey push. */
+    fun isEYZFlowData(data: Map<String, String>): Boolean =
+        data.idOf(KEY_CAMPAIGN_ID) != null || data.idOf(KEY_JOURNEY_ID) != null
+
+    /**
+     * What an open is reported as: the campaign, else the journey step. Null when the message names neither, or a
+     * journey without its step.
+     */
+    fun refOf(open: EYZFlowPushOpen): PushOpenRef? {
+        open.campaignId?.let { return PushOpenRef.Campaign(it) }
+        val journeyId = open.journeyId ?: return null
+        val stepId = open.journeyStepId ?: return null
+        return PushOpenRef.Journey(journeyId, stepId)
+    }
+
+    private fun Map<String, String>.idOf(key: String): String? = this[key]?.trim()?.takeIf { it.isNotEmpty() }
 
     enum class LinkKind { NONE, WEB, APP }
 

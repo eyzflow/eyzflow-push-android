@@ -1,3 +1,20 @@
+## 0.2.0 (2026-12-13)
+
+Install as `com.github.eyzflow:eyzflow-push-android:v0.2.0`.
+
+- Notification taps are reported to EYZFlow (`POST .../push-opens`), so
+  campaigns and journeys get revenue credit for them. `handleIntent` does it
+  in the background; the link opens at once either way.
+- A tap while no viewer is signed in is kept and sent after sign-in (at
+  `init`, after `enable`, or with the new `sendPendingOpens()`), and dropped
+  after 24 hours. A failed request is tried once more, then dropped. `disable`
+  forgets waiting taps.
+- Journey pushes: `EYZFlowPushOpen` has `journeyId` and `journeyStepId`, and
+  journey pushes tapped while the app was in the background are recognised.
+  New data keys `DATA_JOURNEY_ID` and `DATA_JOURNEY_STEP_ID`.
+- `isEYZFlowMessage(message)` for apps with their own messaging service: true
+  for campaign and journey pushes.
+
 ## 0.1.0 (2026-12-12)
 
 First version, installable from JitPack as

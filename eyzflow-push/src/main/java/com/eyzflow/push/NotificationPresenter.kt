@@ -103,7 +103,11 @@ internal object NotificationPresenter {
     }
 
     private fun notificationId(content: PushContent): Int =
-        (content.data[PushMessages.KEY_CAMPAIGN_ID] ?: "${content.title}|${content.body}|${System.nanoTime()}").hashCode()
+        (
+            content.data[PushMessages.KEY_CAMPAIGN_ID]
+                ?: content.data[PushMessages.KEY_JOURNEY_ID]?.let { "$it|${content.data[PushMessages.KEY_JOURNEY_STEP_ID]}" }
+                ?: "${content.title}|${content.body}|${System.nanoTime()}"
+            ).hashCode()
 
     /** Opens the app's launcher activity with the message data; [EYZFlowPush.handleIntent] reads it there. */
     private fun tapIntent(context: Context, content: PushContent, requestCode: Int): PendingIntent? {

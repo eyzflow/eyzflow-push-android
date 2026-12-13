@@ -86,4 +86,54 @@ class PushMessagesTest {
         assertEquals(2, PushMessages.sampleSize(3000, 2000, 1440))
         assertEquals(4, PushMessages.sampleSize(6000, 4000, 1440))
     }
+
+    @Test
+    fun backgroundJourneyTapWithoutTheLibraryMark() {
+        val extras = mapOf<String, Any?>(
+            "journey_id" to "j-1",
+            "journey_step_id" to "step-2",
+            "link" to "https://www.example.com/title/1",
+            "google.message_id" to "0:123",
+            "from" to "1234",
+        )
+        val open = PushMessages.openOf(extras)!!
+        assertNull(open.campaignId)
+        assertEquals("j-1", open.journeyId)
+        assertEquals("step-2", open.journeyStepId)
+        assertEquals("https://www.example.com/title/1", open.link)
+        assertEquals(PushOpenRef.Journey("j-1", "step-2"), PushMessages.refOf(open))
+    }
+
+    @Test
+    fun campaignTapIsReportedAsTheCampaign() {
+        val open = PushMessages.openOf(mapOf("campaign_id" to " c-1 "))!!
+        assertEquals("c-1", open.campaignId)
+        assertNull(open.journeyId)
+        assertEquals(PushOpenRef.Campaign("c-1"), PushMessages.refOf(open))
+    }
+
+    @Test
+    fun campaignWinsWhenBothAreNamed() {
+        val open = PushMessages.openOf(
+            mapOf("campaign_id" to "c-1", "journey_id" to "j-1", "journey_step_id" to "s-1"),
+        )!!
+        assertEquals(PushOpenRef.Campaign("c-1"), PushMessages.refOf(open))
+    }
+
+    @Test
+    fun nothingToReportWithoutAnId() {
+        val noIds = PushMessages.openOf(mapOf(PushMessages.EXTRA_FROM_EYZFLOW to true, "link" to "https://x.example/"))!!
+        assertNull(PushMessages.refOf(noIds))
+        val journeyWithoutStep = PushMessages.openOf(mapOf("journey_id" to "j-1"))!!
+        assertEquals("j-1", journeyWithoutStep.journeyId)
+        assertNull(PushMessages.refOf(journeyWithoutStep))
+        assertNull(PushMessages.openOf(mapOf("journey_step_id" to "s-1", "from" to "1234")))
+    }
+
+    @Test
+    fun eyzflowDataIsACampaignOrAJourney() {
+        assertEquals(true, PushMessages.isEYZFlowData(mapOf("campaign_id" to "c-1")))
+        assertEquals(true, PushMessages.isEYZFlowData(mapOf("journey_id" to "j-1", "journey_step_id" to "s")))
+        assertEquals(false, PushMessages.isEYZFlowData(mapOf("link" to "https://x.example/")))
+    }
 }

@@ -17,11 +17,21 @@ public data class PushServerConfig(
 )
 
 /** A tapped EYZFlow notification. */
-public data class EYZFlowPushOpen(
+public data class EYZFlowPushOpen @JvmOverloads constructor(
     /** The campaign that sent it, or null. */
     val campaignId: String?,
     /** An https link or an app link to open, or null. */
     val link: String?,
     /** All string data of the message. */
     val data: Map<String, String>,
+    /** The journey that sent it, or null. */
+    val journeyId: String? = null,
+    /** The journey step that sent it, or null. */
+    val journeyStepId: String? = null,
 )
+
+/** What a tap is credited to: a campaign, or one step of a journey. */
+internal sealed class PushOpenRef {
+    data class Campaign(val campaignId: String) : PushOpenRef()
+    data class Journey(val journeyId: String, val journeyStepId: String) : PushOpenRef()
+}

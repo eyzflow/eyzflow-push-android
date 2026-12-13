@@ -228,4 +228,40 @@ class PushApiClientTest {
         }
         assertEquals(0, server.requestCount)
     }
+
+    @Test
+    fun reportOpenForACampaign() = runTest {
+        server.enqueue(MockResponse().setResponseCode(204))
+        api.reportOpen(auth, PushOpenRef.Campaign("c-1"))
+        val request = taken()
+        assertEquals("POST", request.method)
+        assertEquals("/v1/content/storefront/sf-1/push-opens", request.path)
+        assertEquals("Bearer access-123", request.getHeader("Authorization"))
+        assertEquals("device-abc", request.getHeader("x-device-id"))
+        val body = bodyOf(request)
+        assertEquals(setOf("campaign_id"), body.keys().asSequence().toSet())
+        assertEquals("c-1", body.getString("campaign_id"))
+    }
+
+    @Test
+    fun reportOpenForAJourneyStep() = runTest {
+        server.enqueue(MockResponse().setResponseCode(204))
+        api.reportOpen(auth, PushOpenRef.Journey("j-1", "step-2"))
+        val body = bodyOf(taken())
+        assertEquals(setOf("journey_id", "journey_step_id"), body.keys().asSequence().toSet())
+        assertEquals("j-1", body.getString("journey_id"))
+        assertEquals("step-2", body.getString("journey_step_id"))
+    }
+
+    @Test
+    fun reportOpenRefused() = runTest {
+        server.enqueue(json(400, """{"code":"push_ref_required","message":"Name a campaign or a journey step"}"""))
+        try {
+            api.reportOpen(auth, PushOpenRef.Campaign("c-1"))
+            fail("expected an error")
+        } catch (e: EYZFlowPushException.Api) {
+            assertEquals(400, e.status)
+            assertEquals("push_ref_required", e.code)
+        }
+    }
 }

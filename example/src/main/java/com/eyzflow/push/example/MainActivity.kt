@@ -62,7 +62,7 @@ class MainActivity : ComponentActivity() {
 
         log("Device id ${EYZFlowPush.deviceId()}")
         lifecycleScope.launch {
-            Session.lastOpen.collect { open -> if (open != null) log("Opened campaign ${open.campaignId} link ${open.link}") }
+            Session.lastOpen.collect { open -> if (open != null) log("Opened campaign ${open.campaignId} journey ${open.journeyId} step ${open.journeyStepId} link ${open.link}") }
         }
         EYZFlowPush.handleIntent(intent)
     }

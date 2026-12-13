@@ -11,6 +11,7 @@ The library:
 - shows notifications that arrive while the app is open, with the campaign
   image;
 - routes taps to your app, or opens the campaign link;
+- reports each tap to EYZFlow, so campaigns and journeys get revenue credit;
 - removes the token when the viewer signs out or turns notifications off.
 
 It never registers anonymous visitors: without a viewer access token it makes
@@ -43,7 +44,7 @@ Then depend on the library:
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("com.github.eyzflow:eyzflow-push-android:v0.1.0")
+    implementation("com.github.eyzflow:eyzflow-push-android:v0.2.0")
 }
 ```
 
@@ -207,8 +208,9 @@ sign-out.
 
 Call `EYZFlowPush.handleIntent(intent)` in the launcher activity's `onCreate`
 and `onNewIntent`. A tap on an EYZFlow notification gives an
-`EYZFlowPushOpen`: `campaignId`, `link` (an https URL or your app's deep link,
-null when the campaign has none) and the raw `data`.
+`EYZFlowPushOpen`: `campaignId` for a campaign push, `journeyId` and
+`journeyStepId` for a journey push, `link` (an https URL or your app's deep
+link, null when the push has none) and the raw `data`.
 
 Without `onOpen`, the library opens the link: https links in the app that
 claims them or the browser, other schemes as your app's own links. With
@@ -227,6 +229,27 @@ EYZFlowPushConfig(
 Each tap is handled once: a configuration change does not repeat it, and
 neither does reopening the app from Recents.
 
+## Opens and revenue
+
+`handleIntent` reports every tap on an EYZFlow notification to EYZFlow
+(`POST .../push-opens`), with no code in your app. EYZFlow then gives the
+campaign, or the journey step, revenue credit for what the viewer buys after
+opening it, and counts the open in the dashboard.
+
+- The report runs in the background. The link opens, or `onOpen` is called,
+  at once, whatever the request does, and a failure never reaches your app
+  (it goes to `onError` at most).
+- A tap while no viewer is signed in is kept on the device and sent after
+  sign-in: at the next `init` or `enable` with a viewer, or when you call
+  `EYZFlowPush.sendPendingOpens()` (for apps that sign in without calling
+  `enable`). A tap that waits longer than 24 hours is dropped.
+- A failed request is tried once more at the next chance, then dropped.
+- `disable` forgets taps still waiting, so they are never credited to the
+  next viewer on the device.
+- A push with neither a campaign nor a journey step sends nothing. Repeated
+  reports of one tap only move its last-opened time.
+- `openOf(intent)` reads a tap without reporting it.
+
 ### Your own FirebaseMessagingService
 
 If the app already has one, remove the library's in your manifest and call it
@@ -240,7 +263,7 @@ from yours:
 
 ```kotlin
 override fun onMessageReceived(message: RemoteMessage) {
-    if (message.data.containsKey(EYZFlowPush.DATA_CAMPAIGN_ID)) {
+    if (EYZFlowPush.isEYZFlowMessage(message)) { // a campaign or a journey push
         EYZFlowPush.handleMessage(this, message)
     } else {
         // Your own messages.
@@ -278,8 +301,10 @@ replaces the config.
 | `disable()` | Removes this device's token from EYZFlow and deletes the FCM token. |
 | `isEnabled` | Whether push is on for this device (kept across starts). |
 | `deviceId()` | The id sent as `x-device-id`. |
-| `handleIntent(intent)` | Handles a tap. Returns true for EYZFlow taps. |
-| `openOf(intent)` | The tap an intent carries, without handling it. |
+| `handleIntent(intent)` | Handles a tap and reports the open. Returns true for EYZFlow taps. |
+| `openOf(intent)` | The tap an intent carries, without handling or reporting it. |
+| `sendPendingOpens()` | Sends taps that waited for a signed-in viewer. See opens and revenue. |
+| `isEYZFlowMessage(message)` | Whether a FCM message is a campaign or journey push. |
 | `openLink(context, link)` | The default tap behaviour. |
 | `hasNotificationPermission(context)` | The Android 13+ permission and the app's notification switch. |
 | `handleMessage(context, message)`, `onNewToken(context, token)` | For apps with their own messaging service. |
